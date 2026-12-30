@@ -1,0 +1,12 @@
+#!/bin/bash
+# Prints how to reach this instance from your own computer.
+ip=${PUBLIC_IPADDR:-<ip>} port=${VAST_TCP_PORT_22:-<port>}
+cat <<TXT
+On your own computer, open the tunnel and keep it open:
+
+  ssh -p $port user@$ip -L 3773:localhost:3773 -L 5999:localhost:5999
+
+T3 Code    http://localhost:3773    pair with: t3 pair (in that SSH session)
+Screen     VNC viewer to localhost:5999, password: $(cat /home/user/.config/t3os/vnc-password 2>/dev/null || echo "not set yet")
+Agent screens: t3os-space list shows their ports (5911 and up). Add -L for them.
+TXT

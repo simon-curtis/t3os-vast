@@ -1,0 +1,7 @@
+#!/bin/sh
+# Chrome's sandbox needs user namespaces, and most vast.ai containers block those. Then Chrome
+# stops at start with "No usable sandbox!". So turn the sandbox off, but only where it cannot work.
+unshare -Ur true 2>/dev/null || set -- --no-sandbox "$@"
+# Docker's default /dev/shm has 64 MB, and Chrome's tabs crash when it is full.
+[ "$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { print $2 }')" -ge 1000000 ] 2>/dev/null || set -- --disable-dev-shm-usage "$@"
+exec /usr/bin/google-chrome-stable "$@"

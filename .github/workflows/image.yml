@@ -1,0 +1,28 @@
+name: image
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [Dockerfile, "build/**", "root/**", "test/**", .github/workflows/image.yml]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+      - run: docker build -t t3os-vast:test .
+      - run: test/smoke.sh docker t3os-vast:test
+      - name: Push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          tag=$(date -u +%Y-%m-%d)-${GITHUB_SHA::7}
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in "$tag" latest; do docker tag t3os-vast:test "$image:$t"; docker push -q "$image:$t"; done
+          echo "Image: \`$image:$tag\`" >>"$GITHUB_STEP_SUMMARY"

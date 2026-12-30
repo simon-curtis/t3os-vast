@@ -1,0 +1,10 @@
+#!/bin/bash
+# t3os gives each screen the GPU (-rendernode). In a container that can fail, and then no screen
+# starts. t3os.sh tests it once at boot. Without a good test, the screens render on the CPU.
+# CUDA, Vulkan and headless programs do not depend on this.
+args=()
+while (($#)); do
+  if [[ $1 == -rendernode && ! -e /run/t3os/gpu-screens ]]; then shift 2; continue; fi
+  args+=("$1"); shift
+done
+exec /usr/bin/Xvnc "${args[@]}"

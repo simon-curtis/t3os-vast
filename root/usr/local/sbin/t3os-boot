@@ -1,0 +1,61 @@
+#!/bin/bash
+# Runs as root at every start of the container, before supervisor. A vast.ai instance keeps its
+# disk over a stop and start, so this also clears what the last run left in /tmp.
+set -uo pipefail
+user=user home=/home/user
+uid=$(id -u "$user") gid=$(id -g "$user")
+as_user() { runuser -u "$user" -- env HOME="$home" "$@"; }
+
+install -d -m 755 /run/t3os
+rm -f /run/t3os/gpu-screens
+rm -rf "/run/user/$uid"
+install -d -m 755 /run/user
+install -d -m 700 -o "$uid" -g "$gid" "/run/user/$uid"
+# PIDs start again at 1, so an old lock can name a process that runs now.
+rm -rf /tmp/.X11-unix /tmp/.X[0-9]*-lock /tmp/t3os-spaces
+install -d -m 1777 /tmp/.X11-unix
+
+[[ -s /etc/machine-id ]] || dbus-uuidgen >/etc/machine-id
+
+# /dev/dri keeps the group numbers of the host.
+for node in /dev/dri/renderD* /dev/dri/card* /dev/kvm; do
+  [[ -e $node ]] || continue
+  g=$(stat -c %g "$node")
+  ((g)) || continue
+  getent group "$g" >/dev/null || groupadd -g "$g" "host-$g"
+  usermod -aG "$(getent group "$g" | cut -d: -f1)" "$user"
+done
+
+# A password of its own for each instance. VNC uses 8 characters.
+conf=$home/.config/t3os
+if [[ ! -s $conf/vncpasswd ]]; then
+  as_user bash -c 'umask 077; mkdir -p ~/.config/t3os
+    python3 -c "import secrets; print(\"\".join(secrets.choice(\"abcdefghijkmnopqrstuvwxyz23456789\") for _ in range(8)), end=\"\")" >~/.config/t3os/vnc-password
+    vncpasswd -f <~/.config/t3os/vnc-password >~/.config/t3os/vncpasswd'
+fi
+# No systemd-logind here, so T3 Code cannot ask it to stay awake.
+as_user bash -c 'umask 077; mkdir -p ~/.t3/userdata/logs
+  [ -e ~/.t3/userdata/settings.json ] || echo "{\"keepAwakeWhileAgentsWork\":false}" >~/.t3/userdata/settings.json'
+
+# Repos go to $WORKSPACE. That is where a vast.ai volume is, if the instance has one.
+work=${WORKSPACE:-/workspace}
+install -d -o "$uid" -g "$gid" "$work/Code"
+[[ -e $home/Code || -L $home/Code ]] || as_user ln -s "$work/Code" "$home/Code"
+
+# vast.ai adds a new PATH at the end of .bashrc, without the tools in the home folder.
+rc=$home/.bashrc
+if ! grep -q '^### t3os ###$' "$rc"; then
+  {
+    echo '### t3os ###'
+    sed -n '/^export PATH="\$HOME\/.local\/bin/{p;q}' "$rc"
+    echo "export XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus"
+    echo 'ulimit -Sn "$(n=$(ulimit -Hn); [[ $n == unlimited || $n -gt 65536 ]] && n=65536; echo "$n")"'
+    echo '[[ $- == *i* && -z ${T3OS_HINT:-} ]] && export T3OS_HINT=1 && echo "t3os: run t3os-connect to see how to reach T3 Code and the screen."'
+  } >>"$rc"
+fi
+grep -q '^# t3os$' /root/.bashrc 2>/dev/null || cat >>/root/.bashrc <<'RC'
+# t3os
+[[ $- == *i* ]] && echo "t3os: agents, T3 Code and the tools belong to the account 'user'. Switch with: su - user (or connect as user@ in place of root@)"
+RC
+chown "$uid:$gid" "$rc"
+exit 0

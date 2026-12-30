@@ -1,0 +1,3 @@
+#!/bin/sh
+# See /usr/local/lib/t3os/units.py
+exec /usr/local/lib/t3os/units.py systemd-run "$@"
